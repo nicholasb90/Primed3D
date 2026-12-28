@@ -490,7 +490,7 @@ mod tests {
             (0..32).map(|i| Face::new(Some([i * 8, 128, 0]))).collect(),
         )
         .unwrap();
-        for k in [4, 8, 12, 16, 20, 24, 0] {
+        for k in [4, 5, 8, 12, 16, 20, 24, 0] {
             let (palette, lookup) = colour::solid(m.faces.iter().map(|f| f.print), k);
             assert_eq!(palette.len(), if k == 0 { 32 } else { k });
             assert_eq!(lookup.len(), 32);

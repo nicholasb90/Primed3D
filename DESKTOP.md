@@ -21,7 +21,7 @@ Paint or project a photo over faces to replace their imported colours. Undo rest
 
 Open **Increase Resolution** and choose **Whole model** or **Selection**. For a selection, click **Select faces** and use Brush or Fill on the model. Choose Light, Medium, Aggressive or Extreme, then click **Apply subdivision** to review the estimated number of faces and extra RAM. Selected faces split into 4, 16, 64 or 256 children. Neighboring faces are stitched where they meet a refined edge. Applying the split clears the previous undo and redo history, so save any work you need to revisit before applying.
 
-Open **Simplify Colours** to reduce the editable face colours to 4, 8, 16, 32, 64 or 128 colours. It applies to the whole model and is one undoable action. Subdivide coarse or textured areas first if they need more detail. Simplifying replaces the active texture or photo samples with the reduced face colours for export.
+Open **Simplify Colours** to reduce the editable face colours to 4, 5, 8, 16, 32, 64 or 128 colours. It applies to the whole model and is one undoable action. Subdivide coarse or textured areas first if they need more detail. Simplifying replaces the active texture or photo samples with the reduced face colours for export.
 
 Toggle **Pre-process colours** above the viewport to check the print colour of each face before choosing an export palette. Textures and projected photos that are still active can be sampled more finely during export. On coloured imports, press and hold **Hold for imported colours** to compare your work with the original texture or face colours.
 
@@ -36,7 +36,7 @@ Select a mode, click **Process**, then **Save .3mf**. Processing pauses edits an
 | KCMY | Black, cyan, magenta, yellow |
 | WKCMY | White, black, cyan, magenta, yellow |
 | 2C | Filament A, filament B |
-| Solid Colours | Full Spectrum or a reduced palette of 4, 8, 12, 16, 20 or 24 colours |
+| Solid Colours | Full Spectrum or a reduced palette of 4, 5, 8, 12, 16, 20 or 24 colours |
 
 Use 0.08 mm layers for dithered output. The original help suggests a 0.20 mm initial layer or 0.16 mm if needed. Check slot order, layer preview and dimensions in your slicer. Custom CMY, white and black hex values affect preview colours. Dual mode uses your two colours in the mixing calculation.
 

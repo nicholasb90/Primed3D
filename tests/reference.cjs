@@ -20,8 +20,27 @@ const env={S,console,TextEncoder,Uint8Array,DataView,ArrayBuffer,sl:async()=>{},
 vm.createContext(env);
 vm.runInContext(cut('function pB(','function pA(')+cut('function cTZ(','// ── Filament Colour')+cut('async function processModel()', 'function dl3MF(')+cut('function makeZip(','</script>'),env);
 const d=env.pB(buf.buffer);S.fc=d.colors;S.geo={getAttribute:()=>({array:d.p})};
+if(mode==='solid'){
+ const web=fs.readFileSync('0.9.8.84.50.html','utf8');
+ const extract=(a,b)=>{
+  const i=web.indexOf(a), j=web.indexOf(b,i+a.length);
+  if(i===-1||j===-1) throw new Error('Solid export reference changed');
+  return web.slice(i,j);
+ };
+ S.compressExport=false;
+ Object.assign(env,{Blob,stopProcTips(){}});
+ vm.runInContext(
+  extract('async function makeZipC(','function makeZip(')+
+  extract('function crc32(data)','// .primed3d Save / Load')+
+  `async function processModel(){
+    const mode='solid',pos=S.geo.getAttribute('position').array,nf=S.fc.length/3;
+    const ov=$('po'),te=$('pt'),fe=$('pf');
+    ${extract('  // ── SOLID COLOURS EXPORT','\n  let zMn=Infinity,zMx=-Infinity;')}
+  }`,env);
+}
 const start=performance.now();
-env.processModel().then(()=>{
- fs.writeFileSync(out+'/'+mode+'.3mf',Buffer.from(S.mdl3mf));
+env.processModel().then(async ()=>{
+ const bytes=mode==='solid'?await S.mdl3mf.arrayBuffer():S.mdl3mf;
+ fs.writeFileSync(out+'/'+mode+'.3mf',Buffer.from(bytes));
  console.log(mode,height,Math.round(performance.now()-start),'ms',process.resourceUsage().maxRSS,'KiB peak RSS');
 });

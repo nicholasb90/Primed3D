@@ -204,7 +204,7 @@ impl App {
             egui::ComboBox::from_id_salt("simplify-colours")
                 .selected_text(format!("{} colours", self.simplify_count))
                 .show_ui(ui, |ui| {
-                    for limit in [4, 8, 16, 32, 64, 128] {
+                    for limit in [4, 5, 8, 16, 32, 64, 128] {
                         ui.selectable_value(&mut self.simplify_count, limit, format!("{limit} colours"));
                     }
                 });
@@ -520,7 +520,7 @@ impl App {
                 egui::ComboBox::from_label("Palette size")
                     .selected_text(label(self.config.palette))
                     .show_ui(ui, |ui| {
-                        for n in [4, 8, 12, 16, 20, 24, 0] {
+                        for n in [4, 5, 8, 12, 16, 20, 24, 0] {
                             ui.selectable_value(&mut self.config.palette, n, label(n));
                         }
                     });

@@ -1,6 +1,6 @@
 # Primed3D desktop validation
 
-These results cover the Windows development build and generated fixtures. They do not establish complete feature parity on every model or operating system. The web reference is pinned to `0.9.3.3.html` at commit `697ee96`. The comparison and benchmark scripts read it from Git history.
+These results cover the Windows development build and generated fixtures. They do not establish complete feature parity on every model or operating system. Dithered comparisons and benchmarks read `0.9.3.3.html` from Git history at commit `697ee96`. The Solid Colours comparison uses the Solid Colours exporter in `0.9.8.84.50.html`.
 
 ## Local results
 
@@ -26,6 +26,8 @@ Each value is the median of five runs. For the brush, each run reports the media
 For CMY, WCMY, KCMY, WKCMY and dual filament, compare triangle coordinates within 0.00000001 mm, material indices, slicer paint attributes, palette and archive entry names. The 240 mm fixture matched all 17,998 original triangles per dithered mode. The new six bottom triangles close the six open edges present in the web output. The layer grid above the gap is unchanged. Solid Full Spectrum matched all four original faces.
 
 PrusaSlicer 2.9.0 reported manifold geometry for all six corrected exports. Bambu Studio's command line importer returned success on all six. These checks do not validate every slicer preview, extrusion path or physical print.
+
+Solid Colours now writes the web exporter's paint version and per-triangle filament assignments alongside the standard colour table. A five-colour Solid Colours cube imported into Bambu Studio 2.9.2.65 and retained all five assignments when Bambu Studio re-exported the file. PrusaSlicer reported the cube as one manifold part.
 
 ### Mesh detail and colour tools
 

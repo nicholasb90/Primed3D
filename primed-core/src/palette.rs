@@ -12,7 +12,7 @@ impl Mesh {
     /// Prepare the colour edit without changing the current mesh.
     pub fn reduce_colours(&self, limit: usize, progress: impl Fn(f32)) -> Result<ColourReduction> {
         ensure!(
-            matches!(limit, 4 | 8 | 16 | 32 | 64 | 128),
+            matches!(limit, 4 | 5 | 8 | 16 | 32 | 64 | 128),
             "Unsupported colour count"
         );
         let (palette, lookup) = cluster_colours(self.faces.iter().map(|f| quantize(f.rgb)), limit);

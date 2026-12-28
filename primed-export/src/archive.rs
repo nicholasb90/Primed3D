@@ -57,12 +57,10 @@ pub fn write(
             r#"<?xml version="1.0" encoding="UTF-8"?>
 <model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:m="http://schemas.microsoft.com/3dmanufacturing/material/2015/02" xmlns:slic3rpe="http://schemas.slic3r.org/3mf/2017/06">"#
         )?;
-        if !solid {
-            writeln!(
-                w,
-                r#"<metadata name="slic3rpe:MmPaintingVersion">1</metadata>"#
-            )?
-        }
+        writeln!(
+            w,
+            r#"<metadata name="slic3rpe:MmPaintingVersion">1</metadata>"#
+        )?;
         writeln!(w, r#"<resources><m:colorgroup id="1">"#)?;
         for &c in colours {
             writeln!(w, r#"<m:color color="{}FF"/>"#, hex(c))?;
@@ -86,11 +84,11 @@ pub fn write(
         }
         writeln!(w, "</vertices><triangles>")?;
         let mut attrs = vec![String::new(); colours.len()];
-        if !solid {
-            for (i, attr) in attrs.iter_mut().enumerate().skip(1) {
-                let c = paint(i as u32);
-                *attr = format!(r#" paint_color="{c}" slic3rpe:mmu_segmentation="{c}""#);
-            }
+        // The web exporter writes these assignments in Solid Colours too.
+        // Slot zero is implicit. Other slots are already mapped to filaments.
+        for (i, attr) in attrs.iter_mut().enumerate().skip(1) {
+            let c = paint(i as u32);
+            *attr = format!(r#" paint_color="{c}" slic3rpe:mmu_segmentation="{c}""#);
         }
         for i in 0..data.nt {
             let mut tri = [0; 4];

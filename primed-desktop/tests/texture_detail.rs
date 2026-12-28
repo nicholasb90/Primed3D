@@ -168,18 +168,26 @@ f 1/2 2/1 6/4 5/3
 
     let original_faces = refined.faces.clone();
     let map_before = refined.textures.clone().unwrap();
-    let edit = refined.reduce_colours(4, |_| {})?;
+    let five_colour_export = Settings {
+        palette: 5,
+        ..solid.clone()
+    };
+    let exported = process(&refined, "patch", &five_colour_export, |_| {})?;
+    assert_eq!(exported.counts.iter().filter(|&&n| n > 0).count(), 5);
+    assert_eq!(refined.faces, original_faces);
+
+    let edit = refined.reduce_colours(5, |_| {})?;
     let mut history = History::default();
     assert!(history.apply_reduction(&mut refined, edit)?);
     let applied: HashSet<_> = refined.faces.iter().map(|f| f.print).collect();
-    assert!(applied.len() <= 4);
+    assert_eq!(applied.len(), 5);
     assert!(refined.faces.iter().all(|f| !f.textured));
     assert!(std::sync::Arc::ptr_eq(
         &map_before,
         refined.textures.as_ref().unwrap()
     ));
     let reduced = process(&refined, "patch", &solid, |_| {})?;
-    assert!(reduced.counts.len() <= 4);
+    assert_eq!(reduced.counts.len(), 5);
     history.step(&mut refined, false)?;
     assert_eq!(refined.faces, original_faces);
     history.step(&mut refined, true)?;

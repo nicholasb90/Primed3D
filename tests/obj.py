@@ -59,6 +59,12 @@ for mode in ("solid", "wkcmy"):
     with ZipFile(dest) as archive:
         root=ET.fromstring(archive.read("3D/3dmodel.model"))
     palette=[c.get("color")[1:7].upper() for c in root.iterfind(".//{*}color")]
+    if mode=="solid":
+        assert any(e.get("name")=="slic3rpe:MmPaintingVersion" and e.text=="1"
+                   for e in root.findall("{*}metadata"))
+        assert len(palette)==5
+    paint_codes={0:None,1:"8",2:"0C",3:"1C",4:"2C"}
+    mmu="{http://schemas.slic3r.org/3mf/2017/06}mmu_segmentation"
     vertices=[tuple(float(v.get(k)) for k in "xyz") for v in root.iterfind(".//{*}vertex")]
     edges={}
     seen=set()
@@ -68,7 +74,10 @@ for mode in ("solid", "wkcmy"):
             k=tuple(sorted((i,j)))
             edges[k]=edges.get(k,0)+1
         x,y,z=(sum(vertices[i][k] for i in ids)/3 for k in range(3))
-        rgb=palette[int(t.get("p1"))]
+        slot=int(t.get("p1"))
+        rgb=palette[slot]
+        if mode=="solid":
+            assert t.get("paint_color")==t.get(mmu)==paint_codes[slot]
         if z==12:
             expected=(("FFFF00","000000"),("00FFFF","FF00FF"))[y>=6][x>=6]
             assert rgb==expected,(mode,x,y,expected,rgb)
