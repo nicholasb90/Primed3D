@@ -11,6 +11,10 @@ Open the executable from the extracted package. A graphics driver with Vulkan, D
 5. For a gradient, set both colours, the number of steps and the centre. Use rotation and pitch for the whole model. For a selection, select faces and use Points to place the start and end.
 6. For a photo, load a JPG, PNG or WebP, then position, resize and rotate the overlay. Opacity helps with placement. In selection mode, hold Ctrl or Command while dragging the image. Apply projects onto front-facing faces by default. Turn on **X-ray projection** to project through the model onto hidden and back-facing surfaces within the image. The selected faces and transparent pixels are respected in both modes. A later scale or orientation change retains average face colours.
 
+## Navigate with a SpaceMouse on Windows
+
+Connect your 3Dconnexion SpaceMouse and open a model. With Primed3D focused, move the cap sideways or up and down to pan, push or pull to zoom, and tilt or twist to rotate. Use **SpaceMouse** above the viewport to adjust speed, switch the zoom axis, invert zoom or lock the horizon. **Reset** fits and levels the view. The navigation settings are remembered between sessions.
+
 ## Open a textured OBJ
 
 Keep the MTL and PNG with the OBJ, preserving any relative folders referred to by `mtllib` and `map_Kd`. Open the OBJ, or drag the OBJ, MTL and texture files into the window together in any order. Primed3D reads diffuse colours and diffuse textures in PNG, JPG or WebP. Textured faces need UV coordinates. OBJ has no units, so Primed3D interprets its coordinates as millimetres.

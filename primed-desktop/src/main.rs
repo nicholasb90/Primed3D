@@ -5,6 +5,8 @@
 mod canvas;
 mod panel;
 mod render;
+#[cfg(windows)]
+mod spacemouse;
 use anyhow::{Context, Result};
 use eframe::egui::{self, Color32, Pos2, Rect, RichText, TextureHandle, Ui, Vec2};
 use glam::{Mat4, Vec3};
@@ -131,6 +133,10 @@ struct App {
     history: History,
     view: View,
     cam: canvas::Camera,
+    #[cfg(windows)]
+    space_mouse: spacemouse::SpaceMouse,
+    #[cfg(all(windows, feature = "smoke"))]
+    space_mouse_smoke: Option<std::time::Instant>,
     tool: Tool,
     base: Rgb,
     colour: Rgb,
@@ -189,6 +195,10 @@ impl App {
             history: History::default(),
             view: View::new(cc.wgpu_render_state.as_ref().unwrap()),
             cam: Default::default(),
+            #[cfg(windows)]
+            space_mouse: spacemouse::SpaceMouse::new(cc),
+            #[cfg(all(windows, feature = "smoke"))]
+            space_mouse_smoke: None,
             tool: Tool::default(),
             base: BASE,
             colour: [255, 0, 0],
@@ -602,6 +612,12 @@ impl App {
         if self.config != old {
             self.invalidate()
         }
+        #[cfg(windows)]
+        self.space_mouse.update(
+            ctx,
+            &mut self.cam,
+            !modal && self.task.is_none() && self.mesh.is_some(),
+        );
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(if self.light {
                 Color32::from_rgb(232, 234, 240)
@@ -611,6 +627,11 @@ impl App {
             .show(ctx, |ui| self.canvas(ui, !modal && self.task.is_none()))
             .inner?;
         self.dialogs(ctx);
+        #[cfg(all(windows, feature = "smoke"))]
+        if std::env::var_os("PRIMED_TEST_SPACEMOUSE").is_some() {
+            self.smoke_space_mouse(ctx);
+            return Ok(());
+        }
         #[cfg(feature = "smoke")]
         {
             let finished = if std::env::var_os("PRIMED_TEST_CACHE").is_some() {
@@ -646,6 +667,35 @@ impl App {
 }
 #[cfg(feature = "smoke")]
 impl App {
+    #[cfg(windows)]
+    fn smoke_space_mouse(&mut self, ctx: &egui::Context) {
+        if self.mesh.is_none() || self.task.is_some() || self.view.mesh_pass_count() == 0 {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+            return;
+        }
+        let (axes, messages) = self.space_mouse.diagnostics();
+        let passes = self.view.mesh_pass_count();
+        let start = self.space_mouse_smoke.get_or_insert_with(|| {
+            println!(
+                "SpaceMouse detected with {axes} HID axes. Move the cap with Primed3D focused."
+            );
+            std::time::Instant::now()
+        });
+        if start.elapsed().as_secs() >= 40 && self.smoke_step < 2 {
+            println!(
+                "SpaceMouse result: {axes} HID axes, {messages} motion messages, {passes} mesh passes."
+            );
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            self.smoke_step = 2;
+            return;
+        }
+        if messages > 0 && passes > 1 && self.smoke_step == 0 {
+            println!("SpaceMouse motion reached the viewport.");
+            self.smoke_step = 1;
+        }
+        ctx.request_repaint_after(std::time::Duration::from_secs(1));
+    }
+
     fn smoke_cache(&mut self, ctx: &egui::Context) {
         if self.task.is_some() || !self.last_rect.is_positive() || self.smoke_step >= 46 {
             return;
@@ -803,6 +853,10 @@ impl App {
 impl eframe::App for App {
     #[cfg(feature = "smoke")]
     fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        #[cfg(windows)]
+        if std::env::var_os("PRIMED_TEST_SPACEMOUSE").is_some() {
+            return;
+        }
         if std::env::var_os("PRIMED_TEST_CACHE").is_some() {
             self.smoke_cache(ctx);
             return;
@@ -902,6 +956,8 @@ impl eframe::App for App {
             return;
         }
         s.set_string("visited", "yes".into());
-        s.set_string("theme", if self.light { "light" } else { "dark" }.into())
+        s.set_string("theme", if self.light { "light" } else { "dark" }.into());
+        #[cfg(windows)]
+        self.space_mouse.save(s);
     }
 }

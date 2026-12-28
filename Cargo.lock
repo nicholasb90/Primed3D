@@ -2337,9 +2337,11 @@ dependencies = [
  "primed-core",
  "primed-export",
  "primed-io",
+ "raw-window-handle",
  "rfd",
  "tempfile",
  "wgpu",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

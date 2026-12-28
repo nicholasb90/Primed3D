@@ -5,6 +5,7 @@ pub struct Camera {
     pub focus: Vec3,
     yaw: f32,
     pitch: f32,
+    roll: f32,
     distance: f32,
     span: f32,
 }
@@ -14,6 +15,7 @@ impl Default for Camera {
             focus: Vec3::ZERO,
             yaw: PI / 4.,
             pitch: PI / 3.,
+            roll: 0.,
             distance: 100.,
             span: 50.,
         }
@@ -30,6 +32,7 @@ impl Camera {
         }
     }
     pub fn preset(&mut self, i: usize) {
+        self.roll = 0.;
         (self.yaw, self.pitch) = [
             (HALF, HALF),
             (-HALF, HALF),
@@ -45,13 +48,41 @@ impl Camera {
         self.focus + Vec3::new(c * a, s * a, b) * self.distance
     }
     fn matrix(&self, r: Rect) -> Mat4 {
-        let v = Mat4::look_at_rh(self.eye(), self.focus, Vec3::Z);
+        let up = if self.roll == 0. {
+            Vec3::Z
+        } else {
+            self.screen_axes().1
+        };
+        let v = Mat4::look_at_rh(self.eye(), self.focus, up);
         Mat4::perspective_rh(
             PI / 4.,
             r.aspect_ratio(),
             self.distance * 0.001,
             self.distance + self.span * 8.,
         ) * v
+    }
+    fn screen_axes(&self) -> (Vec3, Vec3) {
+        let forward = (self.focus - self.eye()).normalize_or_zero();
+        let right = forward.cross(Vec3::Z).normalize_or_zero();
+        let up = right.cross(forward);
+        let (sin, cos) = self.roll.sin_cos();
+        (right * cos + up * sin, up * cos - right * sin)
+    }
+    #[cfg(any(windows, test))]
+    pub(super) fn navigate(&mut self, pan: Vec2, zoom: f32, orbit: Vec2, roll: f32) {
+        self.yaw = (self.yaw + orbit.x).rem_euclid(2. * PI);
+        self.pitch = (self.pitch + orbit.y).clamp(0.001, PI - 0.001);
+        self.roll = (self.roll + roll) % (2. * PI);
+        let (right, up) = self.screen_axes();
+        self.focus -= (right * pan.x + up * pan.y) * self.distance;
+        self.zoom(zoom);
+    }
+    #[cfg(windows)]
+    pub(super) fn level(&mut self) {
+        self.roll = 0.;
+    }
+    fn zoom(&mut self, amount: f32) {
+        self.distance = (self.distance * amount.exp()).clamp(self.span * 0.001, self.span * 1000.);
     }
     pub fn position(&self, r: Rect, p: Vec3) -> Option<Pos2> {
         let v = self.matrix(r) * p.extend(1.);
@@ -295,6 +326,8 @@ impl App {
                         }
                     }
                 });
+                #[cfg(windows)]
+                self.space_mouse.toolbar(ui, &mut self.cam);
                 if self.output.is_some()
                     && ui
                         .button(
@@ -418,13 +451,10 @@ impl App {
                 self.cam.pitch = (self.cam.pitch - delta.y * 0.005).clamp(0.001, PI - 0.001);
             }
             if pan {
-                let dir = (self.cam.focus - self.cam.eye()).normalize_or_zero();
-                let side = dir.cross(Vec3::Z).normalize_or_zero();
-                self.cam.focus +=
-                    (side * (-delta.x) + side.cross(dir) * delta.y) * self.cam.distance * 0.001;
+                let (side, up) = self.cam.screen_axes();
+                self.cam.focus += (side * (-delta.x) + up * delta.y) * self.cam.distance * 0.001;
             }
-            self.cam.distance = (self.cam.distance * (-scroll * 0.002).exp())
-                .clamp(self.cam.span * 0.001, self.cam.span * 1000.);
+            self.cam.zoom(-scroll * 0.002);
         }
         let hit = if over && !orbit && !pan {
             pointer.and_then(|p| m.pick(self.cam.eye(), self.cam.ray(r, p)))
@@ -547,5 +577,22 @@ mod tests {
             let xy = cam.position(r, p).unwrap();
             assert!(cam.ray(r, xy).dot((p - cam.eye()).normalize()) > 0.99999);
         }
+    }
+
+    #[test]
+    fn space_mouse_pans_zooms_and_orbits_the_model() {
+        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(800., 600.));
+        let mut cam = Camera::default();
+        let at = cam.position(rect, Vec3::ZERO).unwrap();
+        let eye = cam.eye();
+        let distance = cam.distance;
+        cam.navigate(Vec2::new(0.1, 0.1), -0.1, Vec2::new(0.1, -0.1), 0.3);
+        let moved = cam.position(rect, Vec3::ZERO).unwrap();
+        assert!(moved.x > at.x && moved.y < at.y);
+        assert!(cam.distance < distance && cam.eye() != eye);
+        assert_eq!(cam.roll, 0.3);
+        assert!(cam.ray(rect, moved).dot(-cam.eye().normalize()) > 0.99999);
+        cam.preset(0);
+        assert_eq!(cam.roll, 0.);
     }
 }
