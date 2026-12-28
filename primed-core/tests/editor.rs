@@ -1,4 +1,4 @@
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec3, Vec4};
 use primed_core::*;
 use std::sync::Arc;
 fn corner() -> Mesh {
@@ -87,6 +87,59 @@ fn projected_alpha_history_and_scaling() {
     h.invalidate_projection();
     assert!(m.photo.is_none());
     assert_eq!(m.faces[0].rgb, [255, 0, 0]);
+}
+
+#[test]
+fn xray_projection_reaches_back_faces_and_respects_the_image_and_selection() -> anyhow::Result<()> {
+    let triangle = |x, z| {
+        let a = Vec3::new(x, 0.15, z);
+        [a, a + Vec3::X * 0.12, a + Vec3::Y * 0.12]
+    };
+    let [a, b, c] = triangle(0.15, 0.);
+    let mut mesh = Mesh::new(
+        vec![
+            triangle(0.15, 1.), // Front surface.
+            [a, c, b],          // Opposite-facing surface behind it.
+            triangle(1.6, 0.),  // Transparent half of the photo.
+            triangle(3.5, 0.),  // Outside the image.
+            triangle(0.15, 4.), // Behind the camera.
+        ],
+        vec![Face::new(None); 5],
+    )?;
+    let photo = Arc::new(Projection {
+        width: 2,
+        height: 1,
+        image: Arc::from([255, 0, 0, 255, 0, 255, 0, 0]),
+        matrix: Mat4::from_cols(
+            Vec4::X,
+            Vec4::Y,
+            Vec4::new(0., 0., 1., -1.),
+            Vec4::new(0., 0., 0., 3.),
+        ),
+    });
+    let eye = Vec3::Z * 3.;
+    let painted = |m: &Mesh| m.faces.iter().map(|f| f.photo).collect::<Vec<_>>();
+    let mut history = History::default();
+    history.project(&mut mesh, photo.clone(), eye, 0)?;
+    assert_eq!(painted(&mesh), [true, false, false, false, false]);
+    history.step(&mut mesh, false)?;
+
+    history.project_with_mode(&mut mesh, photo.clone(), eye, 0, ProjectionMode::XRay)?;
+    assert_eq!(painted(&mesh), [true, true, false, false, false]);
+    assert_eq!(mesh.faces[1].print, [255, 0, 0]);
+    history.step(&mut mesh, false)?;
+    assert_eq!(painted(&mesh), [false; 5]);
+    history.step(&mut mesh, true)?;
+    assert_eq!(painted(&mesh), [true, true, false, false, false]);
+    history.step(&mut mesh, false)?;
+
+    mesh.faces[1].selected = 2;
+    history.project_with_mode(&mut mesh, photo, eye, 2, ProjectionMode::XRay)?;
+    assert_eq!(painted(&mesh), [false, true, false, false, false]);
+    assert_eq!(mesh.faces[1].selected, 0);
+    history.step(&mut mesh, false)?;
+    assert_eq!(mesh.faces[1].selected, 2);
+    Ok(())
 }
 
 #[test]

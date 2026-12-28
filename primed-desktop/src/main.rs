@@ -100,6 +100,7 @@ struct Photo {
     angle: f32,
     offset: Vec2,
     opacity: f32,
+    xray: bool,
     sel: Select,
 }
 enum Done {
@@ -209,6 +210,7 @@ impl App {
                 angle: 0.,
                 offset: Vec2::ZERO,
                 opacity: 0.7,
+                xray: false,
                 sel: Default::default(),
             },
             detail_sel: Select::default(),
@@ -397,6 +399,7 @@ impl App {
                 self.stale = false;
                 self.grad.sel = Select::default();
                 self.photo.sel = Select::default();
+                self.photo.xray = false;
                 self.detail_sel = Select::default();
                 self.confirm_subdivision = None;
                 self.process_colours = false;
@@ -841,6 +844,10 @@ impl eframe::App for App {
                 if std::env::var_os("PRIMED_TEST_PHOTO").is_some() {
                     self.light = true;
                     self.style(ctx);
+                    self.photo.xray = std::env::var_os("PRIMED_TEST_XRAY").is_some();
+                    if self.photo.xray {
+                        self.photo.scale = 500.;
+                    }
                     let bytes: Arc<[u8]> = Arc::from([
                         255, 0, 0, 255, 0, 255, 255, 255, 255, 255, 0, 255, 255, 0, 255, 255,
                     ]);
@@ -856,16 +863,31 @@ impl eframe::App for App {
                     });
                     self.tool = Tool::Photo;
                     self.apply_photo().unwrap();
-                    assert!(self.mesh.as_ref().unwrap().faces.iter().any(|f| f.photo));
+                    let mesh = self.mesh.as_ref().unwrap();
+                    assert!(mesh.faces.iter().any(|f| f.photo));
+                    if self.photo.xray {
+                        assert!(
+                            mesh.faces.iter().zip(&mesh.tris).any(|(f, &t)| {
+                                f.photo && normal(t).dot(self.cam.eye() - center(t)) <= 0.
+                            }),
+                            "X-ray projection should reach back-facing surfaces"
+                        );
+                    }
                     self.process(ctx);
                 }
             }
             7 if std::env::var_os("PRIMED_TEST_PHOTO").is_some() => {
                 let output = self.output.as_ref().expect("photo did not export");
-                output
-                    .save(std::path::Path::new("target/test-photo.3mf"))
-                    .unwrap();
-                println!("Verified photo export with {} triangles", output.triangles);
+                let (path, label) = if self.photo.xray {
+                    ("target/test-xray-photo.3mf", "X-ray photo")
+                } else {
+                    ("target/test-photo.3mf", "photo")
+                };
+                output.save(std::path::Path::new(path)).unwrap();
+                println!(
+                    "Verified {label} export with {} triangles",
+                    output.triangles
+                );
             }
             _ => {}
         }

@@ -426,6 +426,8 @@ impl App {
                 if ui.button("Reset position").clicked() {
                     p.reset()
                 }
+                ui.checkbox(&mut p.xray, "X-ray projection")
+                    .on_hover_text("Project through the model onto hidden and back-facing surfaces. Selection and transparency still apply.");
                 if selection(ui, &mut p.sel, false) {
                     self.clear_selection(2)?
                 }
@@ -668,7 +670,7 @@ impl App {
                 ui.label("4. For dithered prints use 0.08 mm layers and an initial layer of 0.20 mm, or 0.16 mm if needed. Match the slicer slots to the mode.");
                 ui.collapsing("Navigation",|ui|{ui.label("Orbit with right drag or Alt + drag. Pan with middle drag or Shift + drag. Scroll to zoom. Ctrl or Command + 1–6 selects a camera view.");});
                 ui.collapsing("Painting and gradients",|ui|{ui.label("Brush follows the surface. Sphere reaches through nearby surfaces. Fill follows connected colours or a normal angle limit. Picker samples a face. To make a local gradient, select faces, choose Points and click both endpoints.");});
-                ui.collapsing("Photos",|ui|{ui.label("Position the image over the model and apply to the visible side or a selection. Transparent areas are skipped. Reorienting or scaling after application retains face averages and removes fine layer detail.");});
+                ui.collapsing("Photos",|ui|{ui.label("Position the image over the model and apply to front-facing surfaces or a selection. Turn on X-ray projection to project through the model. Transparent areas are skipped. Reorienting or scaling after application retains face averages and removes fine layer detail.");});
                 ui.collapsing("Filaments and saving",|ui|{ui.label("CMY uses cyan, magenta and yellow. W and K add white and black before CMY. WKCMY works well for photos. Dual mixes two chosen filaments. Calibration changes the slicer preview. Solid Colours skips dithering. Reopen a Full Spectrum 3MF to continue editing its rounded face colours.");});
                 ui.hyperlink_to("3D Revolution",YT);
                 if action(ui,"Get started"){self.help=false}

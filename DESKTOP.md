@@ -9,7 +9,7 @@ Open the executable from the extracted package. A graphics driver with Vulkan, D
 3. Right drag or Alt + drag to orbit. Middle drag or Shift + drag to pan. Scroll to zoom. Ctrl on Windows and Linux or Command on macOS with 1–6 selects front, back, left, right, top or bottom.
 4. Pick a base colour for unpainted faces. Brush follows the surface and Sphere reaches through nearby surfaces. Fill matches connected colours or follows a normal angle limit. Picker samples a face. Use Ctrl or Command with Z and Y to undo and redo up to 40 actions.
 5. For a gradient, set both colours, the number of steps and the centre. Use rotation and pitch for the whole model. For a selection, select faces and use Points to place the start and end.
-6. For a photo, load a JPG, PNG or WebP, then position, resize and rotate the overlay. Opacity helps with placement. In selection mode, hold Ctrl or Command while dragging the image. Apply projects onto front-facing faces. Transparent pixels are skipped. A later scale or orientation change retains average face colours.
+6. For a photo, load a JPG, PNG or WebP, then position, resize and rotate the overlay. Opacity helps with placement. In selection mode, hold Ctrl or Command while dragging the image. Apply projects onto front-facing faces by default. Turn on **X-ray projection** to project through the model onto hidden and back-facing surfaces within the image. The selected faces and transparent pixels are respected in both modes. A later scale or orientation change retains average face colours.
 
 ## Open a textured OBJ
 

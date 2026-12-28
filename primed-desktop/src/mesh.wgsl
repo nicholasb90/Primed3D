@@ -41,7 +41,7 @@ struct Point{
   if working&&(mark&1u)!=0u {
     let q=u.photo*vec4<f32>(f.pos,1.0);
     let uv=q.xy/q.w;
-    if all(uv>=vec2<f32>(0.0)) && all(uv<vec2<f32>(1.0)){
+    if q.w>0.0 && all(uv>=vec2<f32>(0.0)) && all(uv<vec2<f32>(1.0)){
       let size=vec2<i32>(textureDimensions(picture));
       let pix=textureLoad(picture,min(vec2<i32>(round(uv*vec2<f32>(size))),size-vec2<i32>(1)),0);
       if pix.a>=0.5{color=pix.rgb*pix.a;}

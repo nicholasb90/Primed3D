@@ -66,6 +66,11 @@ pub struct Projection {
     // Homogeneous world-to-image transform, normalised to [0,1].
     pub matrix: Mat4,
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ProjectionMode {
+    FrontFacing,
+    XRay,
+}
 impl Projection {
     pub fn sample(&self, p: Vec3) -> Option<Rgb> {
         let q = self.matrix * p.extend(1.);
@@ -393,8 +398,18 @@ impl History {
         eye: Vec3,
         sel: u8,
     ) -> Result<()> {
+        self.project_with_mode(m, photo, eye, sel, ProjectionMode::FrontFacing)
+    }
+    pub fn project_with_mode(
+        &mut self,
+        m: &mut Mesh,
+        photo: Arc<Projection>,
+        eye: Vec3,
+        sel: u8,
+        mode: ProjectionMode,
+    ) -> Result<()> {
         self.commit();
-        let r = self.project_inner(m, photo, eye, sel);
+        let r = self.project_inner(m, photo, eye, sel, mode);
         if r.is_err() {
             self.cancel(m)
         }
@@ -406,6 +421,7 @@ impl History {
         photo: Arc<Projection>,
         eye: Vec3,
         sel: u8,
+        mode: ProjectionMode,
     ) -> Result<()> {
         let n = m.tris.len();
         let side = if n < 8000 {
@@ -425,7 +441,7 @@ impl History {
             let mut f = m.faces[i];
             f.photo = false;
             if (sel == 0 || f.selected & sel != 0)
-                && normal(t).dot(eye - center(t)) > 0.
+                && (mode == ProjectionMode::XRay || normal(t).dot(eye - center(t)) > 0.)
                 && let Some(c) = photo.average(t, patch - 1)
             {
                 f = f.paint_sample(c);
@@ -435,7 +451,15 @@ impl History {
             f.selected &= !sel;
             self.edit(m, i, f)?;
         }
-        ensure!(applied, "The image missed the front-facing selection");
+        ensure!(
+            applied,
+            "{}",
+            if mode == ProjectionMode::XRay {
+                "The opaque part of the image missed the eligible faces"
+            } else {
+                "The image missed the front-facing selection"
+            }
+        );
         self.pending.get_or_insert_with(|| Change {
             states: vec![],
             photo: m.photo.clone(),

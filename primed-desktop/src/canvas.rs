@@ -156,11 +156,16 @@ impl App {
             matrix: self.photo.matrix(r) * self.cam.matrix(r),
         });
         if let Some(m) = self.mesh.as_mut().and_then(Arc::get_mut) {
-            self.history.project(
+            self.history.project_with_mode(
                 m,
                 projection,
                 self.cam.eye(),
                 if self.photo.sel.enabled { 2 } else { 0 },
+                if self.photo.xray {
+                    ProjectionMode::XRay
+                } else {
+                    ProjectionMode::FrontFacing
+                },
             )?;
             self.tool = Tool::Brush;
             if !matches!(self.config.mode, Mode::Kcmy | Mode::Wcmy) {
