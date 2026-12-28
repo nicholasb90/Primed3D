@@ -1,0 +1,24 @@
+[package]
+name = "primed-desktop"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+
+[dependencies]
+anyhow.workspace = true
+glam.workspace = true
+primed-core.workspace = true
+primed-io.workspace = true
+primed-export.workspace = true
+image.workspace = true
+eframe.workspace = true
+egui-wgpu.workspace = true
+bytemuck.workspace = true
+rfd.workspace = true
+tempfile.workspace = true
+
+[features]
+smoke = []
+
+[target.'cfg(windows)'.dependencies]
+wgpu = { version = "24", default-features = false, features = ["dx12"] }

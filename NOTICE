@@ -1,0 +1,10 @@
+Primed3D desktop
+
+Based on Primed3D by Josh at 3D Revolution.
+https://github.com/3DRev/Primed3D
+
+The native Rust desktop application is a modified version of the original web tool.
+The project licence is provided in LICENSE.
+The Primed3D logo is bundled from https://primed3d.com/primed3d_text.png,
+the project asset used by the original web version.
+Third-party Rust dependencies are identified in Cargo.lock and retain their respective licences.
