@@ -133,6 +133,7 @@ struct App {
     history: History,
     view: View,
     cam: canvas::Camera,
+    blender_navigation: bool,
     #[cfg(windows)]
     space_mouse: spacemouse::SpaceMouse,
     #[cfg(all(windows, feature = "smoke"))]
@@ -195,6 +196,11 @@ impl App {
             history: History::default(),
             view: View::new(cc.wgpu_render_state.as_ref().unwrap()),
             cam: Default::default(),
+            blender_navigation: cc
+                .storage
+                .and_then(|s| s.get_string("navigation"))
+                .as_deref()
+                != Some("primed"),
             #[cfg(windows)]
             space_mouse: spacemouse::SpaceMouse::new(cc),
             #[cfg(all(windows, feature = "smoke"))]
@@ -612,12 +618,6 @@ impl App {
         if self.config != old {
             self.invalidate()
         }
-        #[cfg(windows)]
-        self.space_mouse.update(
-            ctx,
-            &mut self.cam,
-            !modal && self.task.is_none() && self.mesh.is_some(),
-        );
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(if self.light {
                 Color32::from_rgb(232, 234, 240)
@@ -957,6 +957,15 @@ impl eframe::App for App {
         }
         s.set_string("visited", "yes".into());
         s.set_string("theme", if self.light { "light" } else { "dark" }.into());
+        s.set_string(
+            "navigation",
+            if self.blender_navigation {
+                "blender"
+            } else {
+                "primed"
+            }
+            .into(),
+        );
         #[cfg(windows)]
         self.space_mouse.save(s);
     }

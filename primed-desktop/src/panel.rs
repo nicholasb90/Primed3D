@@ -668,7 +668,12 @@ impl App {
                 ui.label("2. Pick a colour and drag on the model. Use Ctrl or Command with Z and Y to undo or redo.");
                 ui.label("3. Choose the filament order, click Process, then save the prepared 3MF.");
                 ui.label("4. For dithered prints use 0.08 mm layers and an initial layer of 0.20 mm, or 0.16 mm if needed. Match the slicer slots to the mode.");
-                ui.collapsing("Navigation",|ui|{ui.label("Orbit with right drag or Alt + drag. Pan with middle drag or Shift + drag. Scroll to zoom. Ctrl or Command + 1–6 selects a camera view.");});
+                ui.collapsing("Navigation", |ui| {
+                    ui.label("Choose Blender or Primed3D in Navigation above the viewport. In Blender, middle drag orbits, Shift + middle drag pans and Ctrl + middle drag zooms. In Primed3D, middle drag pans.");
+                    ui.label("Both profiles support right drag or Alt + drag to orbit, Shift + drag to pan and scrolling to zoom. Ctrl or Command + 1–6 selects a camera view.");
+                    #[cfg(windows)]
+                    ui.label("Adjust SpaceMouse sensitivity and zoom direction in Navigation.");
+                });
                 ui.collapsing("Painting and gradients",|ui|{ui.label("Brush follows the surface. Sphere reaches through nearby surfaces. Fill follows connected colours or a normal angle limit. Picker samples a face. To make a local gradient, select faces, choose Points and click both endpoints.");});
                 ui.collapsing("Photos",|ui|{ui.label("Position the image over the model and apply to front-facing surfaces or a selection. Turn on X-ray projection to project through the model. Transparent areas are skipped. Reorienting or scaling after application retains face averages and removes fine layer detail.");});
                 ui.collapsing("Filaments and saving",|ui|{ui.label("CMY uses cyan, magenta and yellow. W and K add white and black before CMY. WKCMY works well for photos. Dual mixes two chosen filaments. Calibration changes the slicer preview. Solid Colours skips dithering. Reopen a Full Spectrum 3MF to continue editing its rounded face colours.");});

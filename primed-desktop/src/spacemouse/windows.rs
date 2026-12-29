@@ -1,4 +1,4 @@
-use super::Motion;
+use super::{InputMode, Motion};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::{
     cell::{Cell, RefCell},
@@ -22,7 +22,10 @@ use windows_sys::Win32::{
             RIM_TYPEHID, RegisterRawInputDevices,
         },
         Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
-        WindowsAndMessaging::{WM_INPUT, WM_INPUT_DEVICE_CHANGE, WM_KILLFOCUS, WM_NCDESTROY},
+        WindowsAndMessaging::{
+            WHEEL_DELTA, WM_INPUT, WM_INPUT_DEVICE_CHANGE, WM_KILLFOCUS, WM_MOUSEWHEEL,
+            WM_NCDESTROY,
+        },
     },
 };
 
@@ -247,7 +250,7 @@ impl Reports {
             return false;
         }
         if self.source != header.hDevice {
-            self.motion = Motion::default();
+            self.motion.clear();
             self.source = header.hDevice;
         }
         let wake = device.reports(report, stride, count, &mut self.motion);
@@ -309,11 +312,17 @@ impl Input {
         !self.state.reports.borrow().devices.is_empty()
     }
 
-    pub fn set_active(&self, active: bool) {
-        if self.state.active.replace(active) && !active {
-            self.state.reports.borrow_mut().motion = Motion::default();
+    pub(super) fn set_active(&self, active: bool, mode: InputMode) {
+        let motion = &mut self.state.reports.borrow_mut().motion;
+        if self.state.active.replace(active) != active || motion.mode != mode {
+            motion.mode = mode;
+            motion.clear();
             self.state.repaint_pending.set(false);
         }
+    }
+
+    pub fn object_step(&self, now: Instant) -> Option<(bool, [f32; 6])> {
+        self.state.reports.borrow_mut().motion.object_step(now)
     }
 
     pub fn motion(&self, now: Instant) -> [f32; 6] {
@@ -379,6 +388,19 @@ unsafe extern "system" fn window_message(
     // SetWindowSubclass supplies the live, same-thread WindowState pointer.
     let state = unsafe { &*(data as *const WindowState) };
     match message {
+        WM_MOUSEWHEEL if state.active.get() => {
+            let delta = (wp >> 16) as i16;
+            if delta.unsigned_abs() == WHEEL_DELTA as u16
+                && state
+                    .reports
+                    .borrow()
+                    .motion
+                    .matches_tilt_wheel(delta, Instant::now())
+            {
+                // Consume duplicate wheel ticks before egui applies scroll smoothing.
+                return 0;
+            }
+        }
         WM_INPUT if state.active.get() => {
             if state.reports.borrow_mut().input(lp as HRAWINPUT)
                 && !state.repaint_pending.replace(true)
@@ -390,13 +412,13 @@ unsafe extern "system" fn window_message(
             let mut reports = state.reports.borrow_mut();
             reports.devices = devices();
             reports.source = null_mut();
-            reports.motion = Motion::default();
+            reports.motion.clear();
             state.repaint_pending.set(false);
             state.ctx.request_repaint();
         }
         WM_KILLFOCUS => {
             state.active.set(false);
-            state.reports.borrow_mut().motion = Motion::default();
+            state.reports.borrow_mut().motion.clear();
             state.repaint_pending.set(false);
         }
         WM_NCDESTROY => detach(hwnd, id, state),

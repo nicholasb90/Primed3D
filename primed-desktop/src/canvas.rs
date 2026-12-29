@@ -1,6 +1,14 @@
 use super::*;
 use egui::{Align2, FontId, PointerButton, Sense, Stroke};
 use std::f32::consts::{FRAC_PI_2 as HALF, PI};
+
+#[derive(Clone, Copy)]
+enum MiddleDrag {
+    Orbit,
+    Pan,
+    Zoom { start_y: f32, distance: f32 },
+}
+
 pub struct Camera {
     pub focus: Vec3,
     yaw: f32,
@@ -8,6 +16,9 @@ pub struct Camera {
     roll: f32,
     distance: f32,
     span: f32,
+    middle_drag: Option<MiddleDrag>,
+    #[cfg(windows)]
+    pub(super) orbit_center: Option<Vec3>,
 }
 impl Default for Camera {
     fn default() -> Self {
@@ -18,6 +29,9 @@ impl Default for Camera {
             roll: 0.,
             distance: 100.,
             span: 50.,
+            middle_drag: None,
+            #[cfg(windows)]
+            orbit_center: None,
         }
     }
 }
@@ -32,6 +46,7 @@ impl Camera {
         }
     }
     pub fn preset(&mut self, i: usize) {
+        self.clear_gesture();
         self.roll = 0.;
         (self.yaw, self.pitch) = [
             (HALF, HALF),
@@ -42,18 +57,16 @@ impl Camera {
             (0., PI - 0.001),
         ][i]
     }
-    pub(super) fn eye(&self) -> Vec3 {
+    fn back(&self) -> Vec3 {
         let (s, c) = self.yaw.sin_cos();
         let (a, b) = self.pitch.sin_cos();
-        self.focus + Vec3::new(c * a, s * a, b) * self.distance
+        Vec3::new(c * a, s * a, b)
+    }
+    pub(super) fn eye(&self) -> Vec3 {
+        self.focus + self.back() * self.distance
     }
     fn matrix(&self, r: Rect) -> Mat4 {
-        let up = if self.roll == 0. {
-            Vec3::Z
-        } else {
-            self.screen_axes().1
-        };
-        let v = Mat4::look_at_rh(self.eye(), self.focus, up);
+        let v = Mat4::look_to_rh(self.eye(), -self.back(), self.screen_axes().1);
         Mat4::perspective_rh(
             PI / 4.,
             r.aspect_ratio(),
@@ -62,11 +75,113 @@ impl Camera {
         ) * v
     }
     fn screen_axes(&self) -> (Vec3, Vec3) {
-        let forward = (self.focus - self.eye()).normalize_or_zero();
-        let right = forward.cross(Vec3::Z).normalize_or_zero();
-        let up = right.cross(forward);
+        // The azimuth defines screen right even when looking straight down or up.
+        let (s, c) = self.yaw.sin_cos();
+        let right = Vec3::new(-s, c, 0.);
+        let up = self.back().cross(right);
         let (sin, cos) = self.roll.sin_cos();
         (right * cos + up * sin, up * cos - right * sin)
+    }
+    fn clear_gesture(&mut self) {
+        self.middle_drag = None;
+        #[cfg(windows)]
+        {
+            self.orbit_center = None;
+        }
+    }
+    fn switch_navigation(&mut self, blender: bool) {
+        self.clear_gesture();
+        self.roll = 0.;
+        if !blender {
+            // Return to the upright hemisphere without changing the eye position.
+            if self.pitch.sin() < 0. {
+                self.yaw += PI;
+            }
+            self.pitch = self.pitch.cos().acos().clamp(0.001, PI - 0.001);
+        }
+    }
+    fn units_per_point(&self, r: Rect) -> f32 {
+        2. * (PI / 8.).tan() * self.distance / r.height()
+    }
+    fn turntable(&mut self, angles: Vec2, pivot: Vec3) {
+        if angles == Vec2::ZERO {
+            return;
+        }
+        let yaw = if self.pitch.sin() < 0. {
+            -angles.x
+        } else {
+            angles.x
+        };
+        if pivot != self.focus {
+            let tilt = glam::Quat::from_axis_angle(self.screen_axes().0, angles.y);
+            let rotation = glam::Quat::from_rotation_z(yaw) * tilt;
+            self.focus = pivot + rotation * (self.focus - pivot);
+        }
+        self.yaw = (self.yaw + yaw) % (2. * PI);
+        self.pitch = (self.pitch + angles.y) % (2. * PI);
+    }
+    #[cfg(windows)]
+    fn automatic_center(&self, mesh: &Mesh, r: Rect) -> Option<Vec3> {
+        let center = mesh.middle();
+        let extent = mesh.size() * 0.4;
+        let fits = (0..8).all(|i| {
+            let corner = Vec3::select(
+                glam::BVec3::new(i & 1 != 0, i & 2 != 0, i & 4 != 0),
+                extent,
+                -extent,
+            );
+            self.position(r, center + corner)
+                .is_some_and(|p| r.contains(p))
+        });
+        if fits {
+            return Some(center);
+        }
+        // Sample the central 10% square once per gesture using the mesh index.
+        // A GPU depth readback here would stall the viewport.
+        let eye = self.eye();
+        let back = self.back();
+        let mut closest = f32::INFINITY;
+        let mut hit = None;
+        for y in [0., -1., 1., -2., 2.] {
+            for x in [0., -1., 1., -2., 2.] {
+                let pixel = r.center() + Vec2::new(x, y) * (r.width() * 0.025);
+                if r.contains(pixel)
+                    && let Some((_, p)) = mesh.pick(eye, self.ray(r, pixel))
+                {
+                    let depth = (eye - p).dot(back);
+                    if depth > 0. && depth < closest {
+                        closest = depth;
+                        hit = Some(p);
+                    }
+                }
+            }
+        }
+        hit
+    }
+    #[cfg(windows)]
+    pub(super) fn begin_object_motion(&mut self, mesh: &Mesh, r: Rect) {
+        let pivot = self
+            .automatic_center(mesh, r)
+            .or(self.orbit_center)
+            .unwrap_or(self.focus);
+        let back = self.back();
+        let depth = (self.eye() - pivot).dot(back);
+        if depth > 0. {
+            // Change the focal plane along the view axis, keeping the eye fixed.
+            let distance = depth.clamp(self.span * 0.001, self.span * 1000.);
+            self.focus += back * (self.distance - distance);
+            self.distance = distance;
+            self.orbit_center = Some(pivot);
+        } else {
+            self.orbit_center = Some(self.focus);
+        }
+    }
+    #[cfg(windows)]
+    pub(super) fn object_motion(&mut self, r: Rect, pan: Vec2, zoom: f32, orbit: Vec2) {
+        self.turntable(orbit, self.orbit_center.unwrap_or(self.focus));
+        self.zoom(zoom);
+        let (right, up) = self.screen_axes();
+        self.focus -= (right * pan.x + up * pan.y) * self.units_per_point(r);
     }
     #[cfg(any(windows, test))]
     pub(super) fn navigate(&mut self, pan: Vec2, zoom: f32, orbit: Vec2, roll: f32) {
@@ -84,6 +199,81 @@ impl Camera {
     fn zoom(&mut self, amount: f32) {
         self.distance = (self.distance * amount.exp()).clamp(self.span * 0.001, self.span * 1000.);
     }
+    fn mouse_navigation(&mut self, i: &egui::InputState, r: Rect, blender: bool) -> bool {
+        let pointer = &i.pointer;
+        let delta = pointer.delta();
+        let mods = i.modifiers;
+        let orbit = pointer.secondary_down() || pointer.primary_down() && mods.alt;
+        let pan = pointer.primary_down() && mods.shift;
+        if !blender {
+            if orbit {
+                self.yaw -= delta.x * 0.005;
+                self.pitch = (self.pitch - delta.y * 0.005).clamp(0.001, PI - 0.001);
+            }
+            if pan || pointer.middle_down() {
+                let (side, up) = self.screen_axes();
+                self.focus += (side * (-delta.x) + up * delta.y) * self.distance * 0.001;
+            }
+            self.zoom(-i.smooth_scroll_delta.y * 0.002);
+            return orbit || pan || pointer.middle_down();
+        }
+
+        if !pointer.middle_down() {
+            self.middle_drag = None;
+        } else if pointer.button_pressed(PointerButton::Middle) {
+            let origin = pointer.press_origin().unwrap_or(r.center());
+            self.middle_drag = Some(if mods.ctrl {
+                MiddleDrag::Zoom {
+                    start_y: origin.y,
+                    distance: self.distance,
+                }
+            } else if mods.shift {
+                MiddleDrag::Pan
+            } else {
+                MiddleDrag::Orbit
+            });
+        }
+        let action = self
+            .middle_drag
+            .or(orbit.then_some(MiddleDrag::Orbit))
+            .or(pan.then_some(MiddleDrag::Pan));
+        let delta = if pointer.any_pressed() {
+            pointer
+                .hover_pos()
+                .zip(pointer.press_origin())
+                .map_or(Vec2::ZERO, |(a, b)| a - b)
+        } else {
+            delta
+        };
+        match action {
+            Some(MiddleDrag::Orbit) => {
+                self.turntable(-delta * 0.4_f32.to_radians(), self.focus);
+            }
+            Some(MiddleDrag::Pan) => {
+                let (side, up) = self.screen_axes();
+                self.focus += (up * delta.y - side * delta.x) * self.units_per_point(r);
+            }
+            Some(MiddleDrag::Zoom { start_y, distance }) => {
+                if let Some(pos) = pointer.hover_pos() {
+                    let factor = 1. + 2. * (pos.y - start_y) / (start_y - r.top() + 5.);
+                    self.distance = (distance * factor).clamp(self.span * 0.001, self.span * 1000.);
+                }
+            }
+            None => {}
+        }
+        for event in &i.events {
+            if let egui::Event::MouseWheel { unit, delta, .. } = event {
+                let amount = match unit {
+                    egui::MouseWheelUnit::Point => delta.y * 0.002,
+                    egui::MouseWheelUnit::Line | egui::MouseWheelUnit::Page => {
+                        delta.y * 1.2_f32.ln()
+                    }
+                };
+                self.zoom(-amount);
+            }
+        }
+        action.is_some() || pointer.middle_down()
+    }
     pub fn position(&self, r: Rect, p: Vec3) -> Option<Pos2> {
         let v = self.matrix(r) * p.extend(1.);
         if v.w <= 0. {
@@ -92,12 +282,10 @@ impl Camera {
         Some(r.center() + Vec2::new(v.x * r.width(), -v.y * r.height()) * (0.5 / v.w))
     }
     pub(super) fn ray(&self, r: Rect, p: Pos2) -> Vec3 {
-        let u = (p - r.center()) / r.size() * 2.;
-        let a = self
-            .matrix(r)
-            .inverse()
-            .project_point3(Vec3::new(u.x, -u.y, 0.5));
-        (a - self.eye()).normalize_or_zero()
+        let offset = p - r.center();
+        let (right, up) = self.screen_axes();
+        let lateral = (right * offset.x - up * offset.y) * (2. * (PI / 8.).tan() / r.height());
+        (lateral - self.back()).normalize()
     }
 }
 impl Photo {
@@ -326,8 +514,26 @@ impl App {
                         }
                     }
                 });
-                #[cfg(windows)]
-                self.space_mouse.toolbar(ui, &mut self.cam);
+                ui.menu_button("Navigation", |ui| {
+                    let old = self.blender_navigation;
+                    ui.horizontal(|ui| {
+                        ui.selectable_value(&mut self.blender_navigation, true, "Blender");
+                        ui.selectable_value(&mut self.blender_navigation, false, "Primed3D");
+                    });
+                    if old != self.blender_navigation {
+                        self.cam.switch_navigation(self.blender_navigation);
+                    }
+                    if self.blender_navigation {
+                        ui.label("Middle drag to orbit\nShift + middle drag to pan\nCtrl + middle drag to zoom");
+                    } else {
+                        ui.label("Right drag to orbit\nMiddle drag to pan");
+                    }
+                    #[cfg(windows)]
+                    {
+                        ui.separator();
+                        self.space_mouse.settings(ui, &mut self.cam, self.blender_navigation);
+                    }
+                });
                 if self.output.is_some()
                     && ui
                         .button(
@@ -401,6 +607,14 @@ impl App {
         .inner?;
         let r = ui.available_rect_before_wrap();
         self.last_rect = r;
+        #[cfg(windows)]
+        self.space_mouse.update(
+            ui.ctx(),
+            &mut self.cam,
+            self.mesh.as_deref().filter(|_| enabled),
+            r,
+            self.blender_navigation,
+        );
         if r.width() < 1. || r.height() < 1. {
             return Ok(());
         }
@@ -429,34 +643,24 @@ impl App {
             );
             return Ok(());
         };
-        let (pointer, delta, mods, left, right, middle, pressed, scroll) = ui.input(|i| {
+        let (pointer, delta, mods, left, pressed) = ui.input(|i| {
             let p = &i.pointer;
             (
                 p.hover_pos(),
                 p.delta(),
                 i.modifiers,
                 p.primary_down(),
-                p.secondary_down(),
-                p.middle_down(),
                 p.primary_pressed(),
-                i.smooth_scroll_delta.y,
             )
         });
         let over = enabled && response.contains_pointer();
-        let orbit = right || left && mods.alt;
-        let pan = middle || left && mods.shift;
-        if over {
-            if orbit {
-                self.cam.yaw -= delta.x * 0.005;
-                self.cam.pitch = (self.cam.pitch - delta.y * 0.005).clamp(0.001, PI - 0.001);
-            }
-            if pan {
-                let (side, up) = self.cam.screen_axes();
-                self.cam.focus += (side * (-delta.x) + up * delta.y) * self.cam.distance * 0.001;
-            }
-            self.cam.zoom(-scroll * 0.002);
-        }
-        let hit = if over && !orbit && !pan {
+        let navigating =
+            over && ui.input(|i| self.cam.mouse_navigation(i, r, self.blender_navigation));
+        #[cfg(windows)]
+        let orbiting = self.blender_navigation && self.space_mouse.moving();
+        #[cfg(not(windows))]
+        let orbiting = false;
+        let hit = if over && !navigating && (!orbiting || left) {
             pointer.and_then(|p| m.pick(self.cam.eye(), self.cam.ray(r, p)))
         } else {
             None
@@ -488,6 +692,14 @@ impl App {
         // Keep the image between the background guides and viewport overlays.
         // Resolve it after applying edits so a stroke renders in this frame.
         let image = painter.add(egui::Shape::Noop);
+        #[cfg(windows)]
+        if orbiting
+            && let Some(pivot) = self.cam.orbit_center
+            && let Some(p) = self.cam.position(r, pivot)
+        {
+            painter.circle_stroke(p, 5., Stroke::new(2_f32, Color32::BLACK));
+            painter.circle_stroke(p, 5., Stroke::new(1_f32, CYAN));
+        }
         if self.tool == Tool::Gradient {
             if self.grad.sel.enabled {
                 for (i, &p) in self.grad.points.iter().enumerate() {
@@ -506,8 +718,23 @@ impl App {
                 }
             }
         }
-        let overlay = self.tool == Tool::Photo && self.photo.overlay(ui, r, enabled);
-        painter.text(r.left_bottom()+Vec2::new(15.,-12.),Align2::LEFT_BOTTOM,format!("{:?}    ·    Right drag to orbit    ·    Shift + drag to pan    ·    Scroll to zoom",self.tool),FontId::proportional(12.),if self.light{Color32::from_rgb(74,80,104)}else{Color32::from_rgb(135,143,166)});
+        let overlay = self.tool == Tool::Photo && self.photo.overlay(ui, r, enabled && !navigating);
+        let controls = if self.blender_navigation {
+            "Middle drag to orbit    ·    Shift + middle drag to pan"
+        } else {
+            "Right drag to orbit    ·    Middle drag to pan"
+        };
+        painter.text(
+            r.left_bottom() + Vec2::new(15., -12.),
+            Align2::LEFT_BOTTOM,
+            format!("{:?}    ·    {controls}    ·    Scroll to zoom", self.tool),
+            FontId::proportional(12.),
+            if self.light {
+                Color32::from_rgb(74, 80, 104)
+            } else {
+                Color32::from_rgb(135, 143, 166)
+            },
+        );
         if let (Some((i, p)), Some(cursor)) = (hit, pointer) {
             if matches!(self.tool, Tool::Brush | Tool::Sphere) || self.sub() == Some(Sub::Brush) {
                 let rad =
@@ -567,6 +794,110 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blender_middle_drag_orbits_pans_and_zooms() {
+        let r = Rect::from_min_size(Pos2::ZERO, Vec2::new(800., 600.));
+        let drag = |mods, blender| {
+            let mut camera = Camera::default();
+            let mut input = egui::InputState::default();
+            let start = r.center();
+            for events in [
+                vec![
+                    egui::Event::PointerMoved(start),
+                    egui::Event::PointerButton {
+                        pos: start,
+                        button: PointerButton::Middle,
+                        pressed: true,
+                        modifiers: mods,
+                    },
+                ],
+                vec![egui::Event::PointerMoved(start + Vec2::new(50., -30.))],
+            ] {
+                let raw = egui::RawInput {
+                    events,
+                    modifiers: mods,
+                    ..Default::default()
+                };
+                input = input.begin_pass(raw, false, 1., &Default::default());
+                assert!(camera.mouse_navigation(&input, r, blender));
+            }
+            camera
+        };
+        let orbit = drag(egui::Modifiers::NONE, true);
+        assert!((orbit.yaw - 25_f32.to_radians()).abs() < 1e-5);
+        assert!((orbit.pitch - 72_f32.to_radians()).abs() < 1e-5);
+        assert_eq!(orbit.focus, Vec3::ZERO);
+        let pan = drag(egui::Modifiers::SHIFT, true);
+        let target = r.center() + Vec2::new(50., -30.);
+        assert!(pan.position(r, Vec3::ZERO).unwrap().distance(target) < 0.001);
+        let zoom = drag(egui::Modifiers::CTRL, true);
+        assert!(zoom.distance < Camera::default().distance);
+        assert_eq!(zoom.focus, Vec3::ZERO);
+        let classic = drag(egui::Modifiers::NONE, false);
+        assert_ne!(classic.focus, Vec3::ZERO);
+        assert_eq!(classic.yaw, Camera::default().yaw);
+    }
+
+    #[test]
+    fn turntable_crosses_both_poles_without_flipping_the_image() {
+        let r = Rect::from_min_size(Pos2::ZERO, Vec2::new(800., 600.));
+        for pole in [0., PI] {
+            let mut cam = Camera {
+                pitch: pole - 0.01,
+                ..Default::default()
+            };
+            let right = cam.screen_axes().0;
+            for _ in 0..2 {
+                cam.turntable(Vec2::new(0., 0.01), cam.focus);
+                assert!(cam.matrix(r).is_finite());
+                assert!(cam.screen_axes().0.dot(right) > 0.99999);
+                assert!(cam.ray(r, r.center()).dot(-cam.back()) > 0.99999);
+            }
+            let eye = cam.eye();
+            cam.switch_navigation(false);
+            assert!(cam.eye().distance(eye) < 0.001);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn automatic_depth_preserves_eye_and_zoom_reverses_around_the_same_pivot() {
+        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(800., 600.));
+        let mesh = Mesh::new(
+            vec![[
+                Vec3::new(-50., 10., -50.),
+                Vec3::new(50., 10., -50.),
+                Vec3::new(0., 10., 50.),
+            ]],
+            vec![Face::new(None)],
+        )
+        .unwrap();
+        let mut cam = Camera::default();
+        cam.reset(&mesh);
+        cam.preset(0);
+        assert_eq!(cam.automatic_center(&mesh, rect), Some(mesh.middle()));
+        cam.focus = Vec3::ZERO;
+        cam.distance = 15.;
+        let eye = cam.eye();
+        cam.begin_object_motion(&mesh, rect);
+        assert!(cam.eye().distance(eye) < 0.0001);
+        assert!((cam.distance - 5.).abs() < 0.0001);
+        let pivot = cam.orbit_center.unwrap();
+        for direction in [-1., 1.] {
+            for _ in 0..50 {
+                cam.object_motion(rect, Vec2::ZERO, direction * 0.04, Vec2::ZERO);
+                assert!(cam.eye().y > 10.);
+                assert_eq!(cam.orbit_center, Some(pivot));
+            }
+        }
+        assert!(cam.eye().distance(eye) < 0.0001);
+        cam.object_motion(rect, Vec2::splat(20.), 0., Vec2::ZERO);
+        let before = cam.position(rect, pivot).unwrap();
+        cam.object_motion(rect, Vec2::ZERO, 0., Vec2::new(0.3, -0.2));
+        assert!(cam.position(rect, pivot).unwrap().distance(before) < 0.001);
+    }
+
     #[test]
     fn rays_match_viewport_points_in_all_six_views() {
         let r = Rect::from_min_size(Pos2::new(237., 91.), Vec2::new(920., 620.));

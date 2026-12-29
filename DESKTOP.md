@@ -6,14 +6,18 @@ Open the executable from the extracted package. A graphics driver with Vulkan, D
 
 1. Drop a binary or ASCII STL, an OBJ or a painted 3MF into the window. You can also click the model area to browse.
 2. Use Orient to place a face on the build plate. Scale by percentage or change any dimension in millimetres. Finish these changes before applying photos to preserve their fine detail.
-3. Right drag or Alt + drag to orbit. Middle drag or Shift + drag to pan. Scroll to zoom. Ctrl on Windows and Linux or Command on macOS with 1–6 selects front, back, left, right, top or bottom.
+3. In the default **Blender** profile, middle drag orbits, Shift + middle drag pans and Ctrl + middle drag zooms. Choose **Navigation → Primed3D** to restore middle drag for panning. Both profiles support right drag or Alt + drag to orbit, Shift + drag to pan and scrolling to zoom. Ctrl on Windows and Linux or Command on macOS with 1–6 selects front, back, left, right, top or bottom.
 4. Pick a base colour for unpainted faces. Brush follows the surface and Sphere reaches through nearby surfaces. Fill matches connected colours or follows a normal angle limit. Picker samples a face. Use Ctrl or Command with Z and Y to undo and redo up to 40 actions.
 5. For a gradient, set both colours, the number of steps and the centre. Use rotation and pitch for the whole model. For a selection, select faces and use Points to place the start and end.
 6. For a photo, load a JPG, PNG or WebP, then position, resize and rotate the overlay. Opacity helps with placement. In selection mode, hold Ctrl or Command while dragging the image. Apply projects onto front-facing faces by default. Turn on **X-ray projection** to project through the model onto hidden and back-facing surfaces within the image. The selected faces and transparent pixels are respected in both modes. A later scale or orientation change retains average face colours.
 
 ## Navigate with a SpaceMouse on Windows
 
-Connect your 3Dconnexion SpaceMouse and open a model. With Primed3D focused, move the cap sideways or up and down to pan, push or pull to zoom, and tilt or twist to rotate. Use **SpaceMouse** above the viewport to adjust speed, switch the zoom axis, invert zoom or lock the horizon. **Reset** fits and levels the view. The navigation settings are remembered between sessions.
+Connect your 3Dconnexion SpaceMouse and open a model. With Primed3D focused, move the cap sideways or up and down to pan, pull toward you to zoom in, push away to zoom out and tilt or twist to orbit.
+
+**Navigation → Blender** uses Object mode with a locked horizon. A small ring shows the orbit centre. Each gesture uses the model centre when the model fits in view, or a nearby surface around the middle of the viewport when working close up. Release the cap to choose a new centre on the next movement. **Pan / zoom** and **Rotation** start at 4.0 and can be adjusted separately.
+
+Choose **Navigation → Primed3D** for the original speed control and optional horizon lock. Both profiles let you switch the zoom axis or invert zoom. Navigation settings are saved between sessions. **Reset** fits and levels the view.
 
 ## Open a textured OBJ
 
