@@ -23,6 +23,8 @@ Choose **Navigation → Primed3D** for the original speed control and optional h
 
 Keep the MTL and PNG with the OBJ, preserving any relative folders referred to by `mtllib` and `map_Kd`. Open the OBJ, or drag the OBJ, MTL and texture files into the window together in any order. Primed3D reads diffuse colours and diffuse textures in PNG, JPG or WebP. Textured faces need UV coordinates. OBJ has no units, so Primed3D interprets its coordinates as millimetres.
 
+Primed3D ignores repeated adjacent corners with identical positions and UVs, and skips triangles with zero area. If a polygon still fails to triangulate, Primed3D connects its first corner to each successive pair of corners, as the web app does. This can produce overlaps on self-intersecting faces. Check the affected area in your slicer before printing. The source OBJ stays unchanged.
+
 Paint or project a photo over faces to replace their imported colours. Undo restores the texture on those faces. When preparing 3MF for a slicer, Primed3D subdivides the mesh to sample the image at roughly 0.4 mm. This bakes the image into print colours and can increase the number of triangles.
 
 ## Refine the model and simplify colours

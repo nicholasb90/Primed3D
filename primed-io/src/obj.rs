@@ -237,15 +237,20 @@ fn index(field: &str, len: usize) -> Result<usize> {
     };
     j.filter(|&n| n < len).context("OBJ index is out of range")
 }
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, PartialEq)]
 struct Corner {
     p: Vec3,
     uv: Option<Vec2>,
 }
-fn triangulate(poly: &[Corner], mut emit: impl FnMut([Corner; 3]) -> Result<()>) -> Result<()> {
-    ensure!(poly.len() >= 3, "Face needs at least three vertices");
+fn triangulate(poly: &[Corner], triangles: &mut Vec<[usize; 3]>) -> Result<()> {
+    triangles.clear();
+    if poly.len() < 3 {
+        return Ok(());
+    }
+    triangles.try_reserve(poly.len() - 2)?;
     if poly.len() == 3 {
-        return emit([poly[0], poly[1], poly[2]]);
+        triangles.push([0, 1, 2]);
+        return Ok(());
     }
     // Project onto the dominant plane and clip ears so concave faces keep their outline.
     let mut normal = Vec3::ZERO;
@@ -298,17 +303,21 @@ fn triangulate(poly: &[Corner], mut emit: impl FnMut([Corner; 3]) -> Result<()>)
             }) {
                 continue;
             }
-            emit([poly[a], poly[b], poly[c]])?;
+            triangles.push([a, b, c]);
             ring.remove((j + 1) % count);
             found = true;
             break;
         }
-        ensure!(
-            found,
-            "Cannot triangulate a degenerate or self-intersecting face"
-        );
+        if !found {
+            // Match the web importer's first-corner fan for this face only.
+            // Discard any ears already clipped so we never emit them twice.
+            triangles.clear();
+            triangles.extend((1..poly.len() - 1).map(|i| [0, i, i + 1]));
+            return Ok(());
+        }
     }
-    emit([poly[ring[0]], poly[ring[1]], poly[ring[2]]])
+    triangles.push([ring[0], ring[1], ring[2]]);
+    Ok(())
 }
 pub fn read_obj(path: &Path, dropped: &[PathBuf]) -> Result<Mesh> {
     let path = path.canonicalize()?;
@@ -323,6 +332,7 @@ pub fn read_obj(path: &Path, dropped: &[PathBuf]) -> Result<Mesh> {
     let mut materials = HashMap::new();
     let mut selected = String::new();
     let mut poly = Vec::new();
+    let mut triangles = Vec::new();
     let mut textures = TextureSet {
         maps: Arc::new(vec![]),
         faces: vec![],
@@ -361,6 +371,32 @@ pub fn read_obj(path: &Path, dropped: &[PathBuf]) -> Result<Mesh> {
             }
             "usemtl" => selected = value.trim_matches('"').to_owned(),
             "f" => {
+                poly.clear();
+                for v in value.split_whitespace() {
+                    let mut parts = v.split('/');
+                    let p = positions[index(parts.next().unwrap(), positions.len())?];
+                    let uv = if let Some(s) = parts.next().filter(|s| !s.is_empty()) {
+                        Some(coords[index(s, coords.len())?])
+                    } else {
+                        None
+                    };
+                    poly.push(Corner { p, uv });
+                }
+                // Exporters can assign separate indices to identical corners.
+                // Keep coincident positions with different UVs at texture seams.
+                poly.dedup();
+                if poly.len() > 1 && poly.first() == poly.last() {
+                    poly.pop();
+                }
+                triangulate(&poly, &mut triangles)?;
+                triangles.retain(|&indices| {
+                    // No tolerance: tiny but nonzero features should survive import.
+                    let [a, b, c] = indices.map(|i| poly[i].p.as_dvec3());
+                    (b - a).cross(c - a) != glam::DVec3::ZERO
+                });
+                if triangles.is_empty() {
+                    return Ok(());
+                }
                 if materials.is_empty() && faces.is_empty() {
                     let sibling = path.with_extension("mtl");
                     let name = sibling.file_name().unwrap().to_string_lossy();
@@ -377,20 +413,6 @@ pub fn read_obj(path: &Path, dropped: &[PathBuf]) -> Result<Mesh> {
                             library(p, &mut materials)?
                         }
                     }
-                }
-                poly.clear();
-                for v in value.split_whitespace() {
-                    let mut parts = v.split('/');
-                    let p = positions[index(parts.next().unwrap(), positions.len())?];
-                    let uv = if let Some(s) = parts.next().filter(|s| !s.is_empty()) {
-                        Some(coords[index(s, coords.len())?])
-                    } else {
-                        None
-                    };
-                    poly.push(Corner { p, uv });
-                }
-                if poly.len() > 3 && poly.first().unwrap().p == poly.last().unwrap().p {
-                    poly.pop();
                 }
                 let no_library = materials.is_empty();
                 let material = if selected.is_empty() && materials.len() == 1 {
@@ -415,7 +437,8 @@ pub fn read_obj(path: &Path, dropped: &[PathBuf]) -> Result<Mesh> {
                 } else {
                     None
                 };
-                triangulate(&poly, |corners| {
+                for &indices in &triangles {
+                    let corners = indices.map(|i| poly[i]);
                     let mut f = Face::new(kd);
                     let mut mapping = Mapping::default();
                     if let Some((map, source)) = mapped {
@@ -439,8 +462,7 @@ pub fn read_obj(path: &Path, dropped: &[PathBuf]) -> Result<Mesh> {
                     faces.try_reserve(1)?;
                     tris.push(corners.map(|c| c.p));
                     faces.push(f);
-                    Ok(())
-                })?;
+                }
             }
             _ => {}
         }
@@ -448,6 +470,7 @@ pub fn read_obj(path: &Path, dropped: &[PathBuf]) -> Result<Mesh> {
     })?;
     drop(positions);
     drop(coords);
+    ensure!(!tris.is_empty(), "OBJ contains no usable triangles");
     let mut mesh = Mesh::new(tris, faces)?;
     if !textures.maps.is_empty() {
         mesh.textures = Some(Arc::new(textures))

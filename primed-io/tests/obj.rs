@@ -87,3 +87,72 @@ fn plain_obj_preserves_a_concave_outline_with_negative_indices() -> anyhow::Resu
     assert_eq!(area, 3.);
     Ok(())
 }
+
+#[test]
+fn repeated_corners_preserve_the_outline_and_texture() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    let obj = dir.path().join("outline.obj");
+    fs::write(
+        dir.path().join("outline.mtl"),
+        "newmtl ink\nmap_Kd ink.png\n",
+    )?;
+    image::save_buffer(
+        dir.path().join("ink.png"),
+        &[12, 34, 56],
+        1,
+        1,
+        image::ColorType::Rgb8,
+    )?;
+    // Distinct OBJ vertex IDs share a position and UV at the concave corner.
+    fs::write(
+        &obj,
+        "mtllib outline.mtl\nusemtl ink\n\
+         v 0 0 0\nv 2 0 0\nv 2 2 0\nv 1 0.5 0\nv 1 0.5 0\nv 0 2 0\n\
+         vt 0 0\nvt 1 0\nvt 1 1\nvt 0.5 0.25\nvt 0 1\n\
+         f 1/1 2/2 3/3 4/4 5/4 6/5 1/1\n",
+    )?;
+    let mesh = load(&obj)?;
+    let mappings = &mesh.textures.as_ref().unwrap().faces;
+    assert_eq!(mesh.tris.len(), 3);
+    assert_eq!(mappings.len(), 3);
+    for (i, &[a, b, c]) in mesh.tris.iter().enumerate() {
+        assert!((b - a).cross(c - a).z > 0.);
+        assert_eq!(mesh.faces[i].rgb, [12, 34, 56]);
+        assert_eq!(
+            mappings[i].uv,
+            [a, b, c].map(|p| glam::Vec2::new(p.x / 2., 1. - p.y / 2.))
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn stalled_ear_clipping_replaces_partial_output_with_one_fan() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    let obj = dir.path().join("crossed.obj");
+    // Two ears can be clipped before the remaining ring stalls.
+    fs::write(
+        &obj,
+        "v 0 0 0\nv 2 0 0\nv 1 -1 0\nv 3 2 0\nv -1 1 0\nv 1 3 0\nf 1 2 3 4 5 6\n",
+    )?;
+    let mesh = load(&obj)?;
+    assert_eq!(mesh.tris.len(), 4);
+    assert!(mesh.tris.iter().all(|t| t[0] == glam::Vec3::ZERO));
+    assert!(mesh.tris.windows(2).all(|pair| pair[0][2] == pair[1][1]));
+    Ok(())
+}
+
+#[test]
+fn collapsed_faces_are_skipped_but_tiny_triangles_survive() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    let obj = dir.path().join("tiny.obj");
+    let collapsed = "v 0 0 0\nv 1 0 0\nv 2 0 0\nf 1 1 2\nf 1 2 3\n";
+    fs::write(&obj, collapsed)?;
+    let error = load(&obj).err().expect("empty mesh must fail");
+    assert!(error.to_string().contains("no usable triangles"));
+    fs::write(&obj, format!("{collapsed}v 0 0.00000001 0\nf 1 2 4\n"))?;
+    let mesh = load(&obj)?;
+    assert_eq!(mesh.tris.len(), 1);
+    assert_eq!(mesh.tris[0][2].y, 1e-8);
+    Ok(())
+}
