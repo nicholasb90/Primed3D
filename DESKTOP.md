@@ -37,9 +37,13 @@ Toggle **Pre-process colours** above the viewport to check the print colour of e
 
 ## Prepare a print
 
-Select a mode, click **Process**, then **Save .3mf**. Processing pauses edits and uses temporary disk space for the output. If you cancel the save dialog, you can still save the prepared file. After a change, process again. Keep a separate copy of your original input.
+Select a mode and click **Process**. Once the palette is ready, open **Filament slots** next to **Save .3mf**. Choose the slot number beside a colour or use **Up** and **Down**. Choosing an occupied slot swaps the two colours. You can also leave gaps. For example, moving the second of three colours to slot 5 leaves slots 2 and 4 unused. These slots have grey placeholders in the 3MF colour list, with no triangles assigned to them.
 
-| Mode | Slicer slot order |
+Click **Apply slots**, then **Save .3mf**. You can change the order and save again without processing the model again. **Reset order** restores the default order shown below. **Cancel** discards pending slot changes. Check the numbers in the slicer and match the physical spools there.
+
+Processing pauses edits and stores temporary geometry on disk. Saving packages it with your chosen slot assignments. Cancelling the save dialog keeps the prepared geometry. Process again after editing the model. A new model or a different export mode or palette resets the order.
+
+| Mode | Default slicer slot order |
 | --- | --- |
 | CMY | Cyan, magenta, yellow |
 | WCMY | White, cyan, magenta, yellow |

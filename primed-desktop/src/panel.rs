@@ -546,28 +546,10 @@ impl App {
                 "{} vertices  ·  {} triangles",
                 out.vertices, out.triangles
             ));
-            if self.config.mode != Mode::Solid {
+            if out.mode != Mode::Solid {
                 ui.small(format!("{} layers", out.layers));
-                let slots = if self.config.mode == Mode::Dual {
-                    "AB"
-                } else {
-                    self.config.mode.name()
-                };
-                ui.horizontal_wrapped(|ui| {
-                    for ((slot, rgb), count) in
-                        slots.chars().zip(self.config.channels()).zip(&out.counts)
-                    {
-                        let (swatch, _) =
-                            ui.allocate_exact_size(Vec2::splat(10.), egui::Sense::hover());
-                        ui.painter().rect_filled(
-                            swatch,
-                            2.,
-                            Color32::from_rgb(rgb[0], rgb[1], rgb[2]),
-                        );
-                        ui.small(format!("{slot}  {count}"));
-                    }
-                });
             }
+            self.slots.summary(ui, out);
         }
         ui.separator();
         ui.horizontal(|ui| {
@@ -596,8 +578,9 @@ impl App {
             .set_file_name(format!("{}_{suffix}.3mf", self.name))
             .save_file()
         {
-            self.start(ctx, "Saving 3MF", move |_| {
-                out.save(&path)?;
+            let order = self.slots.order().to_vec();
+            self.start(ctx, "Saving 3MF", move |progress| {
+                out.save_with_slots(&path, &order, progress)?;
                 Ok(Done::Saved)
             });
         }
@@ -666,8 +649,8 @@ impl App {
                 ui.label("For OBJ, keep the MTL and its PNG beside the model or drop all three together.");
                 ui.label("1. Drop your model here. Orient a face toward the build plate and adjust the size before applying a photo.");
                 ui.label("2. Pick a colour and drag on the model. Use Ctrl or Command with Z and Y to undo or redo.");
-                ui.label("3. Choose the filament order, click Process, then save the prepared 3MF.");
-                ui.label("4. For dithered prints use 0.08 mm layers and an initial layer of 0.20 mm, or 0.16 mm if needed. Match the slicer slots to the mode.");
+                ui.label("3. Click Process, open Filament slots to set the colour order, then click Save .3mf. Choosing an occupied slot swaps the two colours.");
+                ui.label("4. For dithered prints use 0.08 mm layers and an initial layer of 0.20 mm, or 0.16 mm if needed. Check the filament order in your slicer.");
                 ui.collapsing("Navigation", |ui| {
                     ui.label("Choose Blender or Primed3D in Navigation above the viewport. In Blender, middle drag orbits, Shift + middle drag pans and Ctrl + middle drag zooms. In Primed3D, middle drag pans.");
                     ui.label("Both profiles support right drag or Alt + drag to orbit, Shift + drag to pan and scrolling to zoom. Ctrl or Command + 1–6 selects a camera view.");
@@ -687,6 +670,10 @@ impl App {
                 ui.label("Provided as is without warranty. Dithered colours are approximate. Results depend on the printer, materials, settings and geometry. Check your slicer preview and use at your own discretion. See the included Apache 2.0 licence.");
                 if action(ui,"Close"){self.terms=false}
             });
+        } else if self.slots.is_open()
+            && let Some(out) = &self.output
+        {
+            self.slots.dialog(ctx, out, close);
         } else if self.filaments {
             window("Filament colours").show(ctx, |ui| {
                 let old = self.config.clone();

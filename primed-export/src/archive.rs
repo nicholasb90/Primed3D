@@ -24,6 +24,7 @@ pub fn write(
     mut data: Records,
     name: &str,
     colours: &[Rgb],
+    slots: &[u32],
     solid: bool,
     progress: &impl Fn(f32),
 ) -> Result<()> {
@@ -79,7 +80,7 @@ pub fn write(
             let [x, y, z] = p;
             writeln!(w, r#"<vertex x="{x}" y="{y}" z="{z}"/>"#)?;
             if i % 65536 == 0 {
-                progress(0.7 + 0.12 * i as f32 / data.nv as f32)
+                progress(0.4 * i as f32 / data.nv as f32)
             }
         }
         writeln!(w, "</vertices><triangles>")?;
@@ -97,14 +98,15 @@ pub fn write(
                 data.tris.read_exact(&mut buf)?;
                 *v = u32::from_le_bytes(buf);
             }
-            let [a, b, c, k] = tri;
+            let [a, b, c, original] = tri;
+            let k = slots[original as usize];
             writeln!(
                 w,
                 r#"<triangle v1="{a}" v2="{b}" v3="{c}" pid="1" p1="{k}"{}/>"#,
                 attrs[k as usize]
             )?;
             if i % 65536 == 0 {
-                progress(0.82 + 0.17 * i as f32 / data.nt as f32)
+                progress(0.4 + 0.59 * i as f32 / data.nt as f32)
             }
         }
         writeln!(
@@ -170,7 +172,7 @@ mod tests {
             nv: 0,
             nt: 0,
         };
-        let err = write(&mut sink, data, "test", &[], true, &|_| {}).unwrap_err();
+        let err = write(&mut sink, data, "test", &[], &[], true, &|_| {}).unwrap_err();
         assert!(format!("{err:#}").contains("simulated full disk"));
     }
 }

@@ -21,8 +21,8 @@ fn main() -> Result<()> {
         },
         |_| {},
     )?;
-    let elapsed = timer.elapsed();
     out.save(Path::new(&args[3]))?;
+    let elapsed = timer.elapsed();
     println!(
         "{} faces in {load:?}, {} triangles in {elapsed:?}",
         mesh.faces.len(),

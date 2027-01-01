@@ -534,6 +534,9 @@ impl App {
                         self.space_mouse.settings(ui, &mut self.cam, self.blender_navigation);
                     }
                 });
+                if self.output.is_some() && ui.button("Filament slots").clicked() {
+                    self.slots.open();
+                }
                 if self.output.is_some()
                     && ui
                         .button(

@@ -14,7 +14,13 @@ use std::{
 use tempfile::NamedTempFile;
 
 pub struct Output {
-    pub file: NamedTempFile,
+    // Keep the compact, welded records until save. Slot changes only affect
+    // serialization, so even repeated swaps never resample or dither the mesh.
+    vertex_data: NamedTempFile,
+    triangle_data: NamedTempFile,
+    name: String,
+    pub mode: Mode,
+    pub palette: Vec<Rgb>,
     pub triangles: u32,
     pub vertices: u32,
     pub layers: usize,
@@ -22,14 +28,63 @@ pub struct Output {
 }
 impl Output {
     pub fn save(&self, path: &Path) -> Result<()> {
+        self.save_with_slots(path, &self.default_slots(), |_| {})
+    }
+
+    pub fn default_slots(&self) -> Vec<Option<usize>> {
+        (0..self.palette.len()).map(Some).collect()
+    }
+
+    /// Each occupied slot holds the zero-based index of its original palette entry.
+    pub fn save_with_slots(
+        &self,
+        path: &Path,
+        order: &[Option<usize>],
+        progress: impl Fn(f32),
+    ) -> Result<()> {
+        let mut slots = vec![u32::MAX; self.palette.len()];
+        let mut colours = Vec::with_capacity(order.len());
+        for (slot, &entry) in order.iter().enumerate() {
+            let Some(index) = entry else {
+                // 3MF colour groups and slicer filament lists are positional.
+                // Leave an unreferenced placeholder instead of closing the gap.
+                colours.push([128; 3]);
+                continue;
+            };
+            ensure!(
+                index < slots.len() && slots[index] == u32::MAX,
+                "Invalid filament slot assignment"
+            );
+            slots[index] = u32::try_from(slot)?;
+            colours.push(self.palette[index]);
+        }
+        ensure!(
+            !slots.contains(&u32::MAX),
+            "Missing filament slot assignment"
+        );
         let parent = path
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
         let mut dst = NamedTempFile::new_in(parent)?;
-        std::io::copy(&mut self.file.reopen()?, &mut dst)?;
+        let data = archive::Records {
+            verts: BufReader::new(self.vertex_data.reopen()?),
+            tris: BufReader::new(self.triangle_data.reopen()?),
+            nv: self.vertices,
+            nt: self.triangles,
+        };
+        archive::write(
+            dst.as_file_mut(),
+            data,
+            &self.name,
+            &colours,
+            &slots,
+            self.mode == Mode::Solid,
+            &progress,
+        )?;
         dst.as_file().sync_all()?;
         dst.persist(path)?;
+        progress(1.);
         Ok(())
     }
 }
@@ -114,8 +169,8 @@ impl Weld {
 }
 struct Spool {
     weld: Weld,
-    vertices: BufWriter<File>,
-    triangles: BufWriter<File>,
+    vertices: BufWriter<NamedTempFile>,
+    triangles: BufWriter<NamedTempFile>,
     nv: u32,
     nt: u32,
     counts: Vec<u32>,
@@ -269,8 +324,8 @@ fn run(
             db: None,
             limit: threshold,
         },
-        vertices: BufWriter::new(tempfile::tempfile()?),
-        triangles: BufWriter::new(tempfile::tempfile()?),
+        vertices: BufWriter::new(NamedTempFile::new()?),
+        triangles: BufWriter::new(NamedTempFile::new()?),
         nv: 0,
         nt: 0,
         counts: vec![0; palette.len()],
@@ -347,14 +402,13 @@ fn run(
             if size >= budget {
                 flush(&mut batch)?;
                 size = 0;
-                progress(0.7 * face as f32 / m.tris.len() as f32);
+                progress(face as f32 / m.tris.len() as f32);
             }
             start = stop;
         }
     }
     flush(&mut batch)?;
     ensure!(out.nt > 0, "Model contains no printable triangles");
-    progress(0.7);
     let Spool {
         weld,
         vertices,
@@ -364,24 +418,15 @@ fn run(
         counts,
     } = out;
     drop(weld);
-    let mut file = NamedTempFile::new()?;
-    let spool = [vertices, triangles].map(|w| -> Result<_> {
-        let mut f = w.into_inner()?;
-        f.rewind()?;
-        Ok(BufReader::new(f))
-    });
-    let [v, t] = spool;
-    let data = archive::Records {
-        verts: v?,
-        tris: t?,
-        nv,
-        nt,
-    };
-    archive::write(file.as_file_mut(), data, name, &palette, solid, &progress)?;
-    file.as_file_mut().sync_all()?;
+    let vertex_data = vertices.into_inner()?;
+    let triangle_data = triangles.into_inner()?;
     progress(1.);
     Ok(Output {
-        file,
+        vertex_data,
+        triangle_data,
+        name: name.to_owned(),
+        mode: opt.mode,
+        palette,
         triangles: nt,
         vertices: nv,
         layers,
@@ -402,13 +447,10 @@ mod tests {
         )
         .unwrap()
     }
-    fn xml(out: &Output) -> String {
-        let mut zip = zip::ZipArchive::new(out.file.reopen().unwrap()).unwrap();
+    fn entry(path: &Path, name: &str) -> String {
+        let mut zip = zip::ZipArchive::new(File::open(path).unwrap()).unwrap();
         let mut s = String::new();
-        zip.by_name("3D/3dmodel.model")
-            .unwrap()
-            .read_to_string(&mut s)
-            .unwrap();
+        zip.by_name(name).unwrap().read_to_string(&mut s).unwrap();
         s
     }
     #[test]
@@ -428,9 +470,15 @@ mod tests {
             };
             let a = make(1, 2, 1);
             let b = make(4, 100000, 4096);
-            assert_eq!(xml(&a), xml(&b));
-            assert!(xml(&a).contains("A&amp;B"));
-            let reopened = primed_io::read_3mf(a.file.reopen().unwrap()).unwrap();
+            let dir = tempfile::tempdir().unwrap();
+            let first = dir.path().join("a.3mf");
+            let second = dir.path().join("b.3mf");
+            a.save(&first).unwrap();
+            b.save(&second).unwrap();
+            let xml = entry(&first, "3D/3dmodel.model");
+            assert_eq!(xml, entry(&second, "3D/3dmodel.model"));
+            assert!(xml.contains("A&amp;B"));
+            let reopened = primed_io::load(&first).unwrap();
             let mut edges = HashMap::new();
             for tri in reopened.tris {
                 for j in 0..3 {
@@ -469,6 +517,82 @@ mod tests {
         assert_eq!(mesh.tris, loaded.tris);
         assert_eq!(mesh.faces, loaded.faces);
     }
+    #[test]
+    fn sparse_slots_preserve_print_colours_and_geometry_in_every_mode() -> Result<()> {
+        let mut mesh = tetrahedron();
+        mesh.faces = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 0, 0]]
+            .map(|rgb| Face::new(Some(rgb)))
+            .to_vec();
+        let dir = tempfile::tempdir()?;
+        let original = dir.path().join("default.3mf");
+        let custom = dir.path().join("custom.3mf");
+        for mode in Mode::ALL {
+            let out = process(
+                &mesh,
+                "test",
+                &Settings {
+                    mode,
+                    ..Default::default()
+                },
+                |_| {},
+            )?;
+            let mut order = out.default_slots();
+            order.rotate_right(1);
+            order.insert(1, None);
+            order.insert(3, None);
+            out.save_with_slots(&custom, &order, |_| {})?;
+            out.save(&original)?;
+            let before = primed_io::load(&original)?;
+            let after = primed_io::load(&custom)?;
+            assert_eq!(before.tris, after.tris);
+            assert_eq!(before.faces, after.faces, "{mode:?}");
+            let xml = entry(&custom, "3D/3dmodel.model");
+            assert!(!xml.contains("p1=\"1\"") && !xml.contains("p1=\"3\""));
+            if mode == Mode::Solid {
+                let tris: Vec<_> = xml
+                    .lines()
+                    .filter(|s| s.starts_with("<triangle "))
+                    .collect();
+                for (tri, slot, code) in [(0, 2, "0C"), (1, 4, "2C"), (3, 2, "0C")] {
+                    assert!(tris[tri].contains(&format!(
+                        "p1=\"{slot}\" paint_color=\"{code}\" slic3rpe:mmu_segmentation=\"{code}\""
+                    )));
+                }
+                assert!(tris[2].contains("p1=\"0\"") && !tris[2].contains("paint_color"));
+                assert_eq!(zip::ZipArchive::new(File::open(&custom)?)?.len(), 3);
+            } else if mode == Mode::Cmy {
+                let settings: serde_json::Value =
+                    serde_json::from_str(&entry(&custom, "Metadata/project_settings.config"))?;
+                assert_eq!(
+                    settings["filament_colour"],
+                    serde_json::json!(["#FFFF00", "#808080", "#00FFFF", "#808080", "#FF00FF"])
+                );
+                assert!(
+                    entry(&custom, "Metadata/Slic3r_PE.config")
+                        .contains("filament_colour = #FFFF00;#808080;#00FFFF;#808080;#FF00FF")
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_slot_orders_do_not_overwrite_existing_files() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("existing.3mf");
+        std::fs::write(&path, b"keep")?;
+        let out = process(&tetrahedron(), "test", &Settings::default(), |_| {})?;
+        for bad in [
+            [Some(0), None, Some(2)],
+            [Some(0), Some(0), Some(2)],
+            [Some(0), Some(1), Some(3)],
+        ] {
+            assert!(out.save_with_slots(&path, &bad, |_| {}).is_err());
+        }
+        assert_eq!(std::fs::read(path)?, b"keep");
+        Ok(())
+    }
+
     #[test]
     fn calibrated_palette_does_not_change_mixing() {
         let a = Settings {

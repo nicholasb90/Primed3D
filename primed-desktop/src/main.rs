@@ -5,6 +5,7 @@
 mod canvas;
 mod panel;
 mod render;
+mod slots;
 #[cfg(windows)]
 mod spacemouse;
 use anyhow::{Context, Result};
@@ -158,6 +159,7 @@ struct App {
     config: Settings,
     task: Option<Task>,
     output: Option<Arc<Output>>,
+    slots: slots::Slots,
     stale: bool,
     light: bool,
     help: bool,
@@ -241,6 +243,7 @@ impl App {
             config: Settings::default(),
             task: None,
             output: None,
+            slots: Default::default(),
             stale: false,
             light: cc.storage.and_then(|s| s.get_string("theme")).as_deref() == Some("light"),
             help: cc.storage.and_then(|s| s.get_string("visited")).is_none(),
@@ -412,6 +415,7 @@ impl App {
                 self.history = History::default();
                 self.tool = Tool::Brush;
                 self.output = None;
+                self.slots = Default::default();
                 self.stale = false;
                 self.grad.sel = Select::default();
                 self.photo.sel = Select::default();
@@ -455,6 +459,7 @@ impl App {
                 }
             }
             Done::Processed(out) => {
+                self.slots.prepare(&out);
                 self.output = Some(Arc::new(out));
                 self.stale = false
             }
@@ -550,6 +555,7 @@ impl App {
             || self.terms
             || self.thanks
             || self.filaments
+            || self.slots.is_open()
             || self.confirm_subdivision.is_some()
             || !self.message.is_empty();
         if !busy
